@@ -15,6 +15,7 @@ type SpeechProfile struct {
 	Model           string `json:"model"`
 	Language        string `json:"language"`
 	VertexProjectID string `json:"vertexProjectId"`
+	VertexLocation  string `json:"vertexLocation"`
 }
 
 func cloneProfiles(profiles map[string]SpeechProfile) map[string]SpeechProfile {
@@ -49,6 +50,8 @@ func (s *SpeechConfig) applyProfile(name, key, value string) {
 		p.Language = value
 	case "vertex_project_id":
 		p.VertexProjectID = value
+	case "vertex_location":
+		p.VertexLocation = value
 	default:
 		return
 	}
@@ -67,6 +70,9 @@ func (s *SpeechConfig) marshalProfiles(b *strings.Builder) {
 		p := s.Profiles[name]
 		fmt.Fprintf(b, "\n[speech.profiles.%s]\n", name)
 		fmt.Fprintf(b, "base_url = %s\napi_key = %s\nmodel = %s\nlanguage = %s\nvertex_project_id = %s\n", quote(p.BaseURL), quote(p.APIKey), quote(p.Model), quote(p.Language), quote(p.VertexProjectID))
+		if name == EndpointVertex {
+			fmt.Fprintf(b, "vertex_location = %s\n", quote(p.VertexLocation))
+		}
 	}
 }
 

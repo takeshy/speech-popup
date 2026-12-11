@@ -66,6 +66,7 @@ type SpeechConfig struct {
 	// such as a slash command.
 	Replacements    string
 	VertexProjectID string
+	VertexLocation  string
 	// AutoStart begins recording as soon as the popup is shown.
 	AutoStart bool
 }
@@ -99,6 +100,19 @@ const (
 // generateContent request shape (Gemini API or Vertex AI).
 func IsGoogleEndpoint(endpointType string) bool {
 	return endpointType == EndpointGemini || endpointType == EndpointVertex
+}
+
+// VertexHost returns only approved OAuth destinations. Older profiles have
+// no location and continue using the global endpoint.
+func VertexHost(location string) string {
+	switch location {
+	case "", "global":
+		return "aiplatform.googleapis.com"
+	case "us", "eu":
+		return "aiplatform." + location + ".rep.googleapis.com"
+	default:
+		return ""
+	}
 }
 
 func Default() *Config {
@@ -378,6 +392,8 @@ func (c *Config) apply(section, key, value string) {
 			c.Speech.Replacements = value
 		case "vertex_project_id":
 			c.Speech.VertexProjectID = value
+		case "vertex_location":
+			c.Speech.VertexLocation = value
 		case "auto_start":
 			c.Speech.AutoStart = value == "true"
 		}
@@ -443,6 +459,8 @@ func Marshal(c *Config) string {
 	fmt.Fprintf(&b, "replacements = %s\n", quote(c.Speech.Replacements))
 	b.WriteString("# vertex-transcribe で使う Google Cloud プロジェクト ID\n")
 	fmt.Fprintf(&b, "vertex_project_id = %s\n", quote(c.Speech.VertexProjectID))
+	b.WriteString("# Vertex AI: us / eu = Gemini Transcribe 1, global (既定) = Gemini 3.5 Transcribe Preview\n")
+	fmt.Fprintf(&b, "vertex_location = %s\n", quote(c.Speech.VertexLocation))
 	b.WriteString("# ポップアップを開いた直後に録音を開始する\n")
 	fmt.Fprintf(&b, "auto_start = %t\n", c.Speech.AutoStart)
 	c.Speech.marshalProfiles(&b)

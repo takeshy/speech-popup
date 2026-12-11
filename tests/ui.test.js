@@ -198,6 +198,11 @@ async function setup(t, { os = "linux", history = [], copyFails = false, vertexC
     StopLiveSpeech: async () => { liveSession = null; },
     FinishLiveSpeech: async session => { liveFinishes.push(session); },
     SendLiveSpeechAudio: async () => {},
+    VertexSpeechHTTPRequest: async (request) => {
+      requests.push({ ...request, vertex: true });
+      return { status: 200, body: JSON.stringify({ candidates: [{ finishReason: "STOP",
+        content: { parts: [{ audioTranscription: { text: "Vertex result" } }] } }] }) };
+    },
     SpeechHTTPRequest: async (request) => {
       requests.push(request);
       if (respond) return respond(request);
@@ -503,6 +508,46 @@ test("reopening archives uncopied text, clears the editor and allows history ret
   assert.equal(input.value, "");
   ui.events["popup:shown"]("help");
   assert.deepEqual(ui.history(), ["older", " uncopied\ntext "], "empty input adds no entry");
+});
+
+test("Google models follow mode and Vertex location, including on legacy profiles", async (t) => {
+  const ui = await setup(t, { speech: {
+    endpointType: "gemini-transcribe", model: "gemini-3.5-transcribe", apiKey: "saved-key",
+    profiles: { "vertex-transcribe": { vertexProjectId: "my-project", language: "ja-JP" } }
+  } });
+  const change = (id, value) => {
+    ui.element(id).value = value;
+    ui.element(id).fire("change");
+  };
+  const model = ui.element("cfg-speech-model");
+  assert.equal(model.readOnly, true);
+  assert.equal(model.value, "gemini-transcribe-1");
+  change("cfg-speech-provider", "live");
+  assert.equal(model.value, "gemini-transcribe-live-1");
+  assert.equal(ui.element("cfg-speech-api-key").value, "saved-key");
+  change("cfg-speech-endpoint", "vertex-transcribe");
+  assert.equal(ui.element("cfg-vertex-location").value, "global");
+  assert.equal(model.value, "gemini-3.5-transcribe-live-preview");
+  change("cfg-vertex-location", "eu");
+  assert.equal(model.value, "gemini-transcribe-live-1");
+  change("cfg-speech-provider", "openai-compatible");
+  assert.equal(model.value, "gemini-transcribe-1");
+  change("cfg-speech-endpoint", "openai");
+  assert.equal(model.readOnly, false);
+  assert.equal(ui.element("row-vertex-location").hidden, true);
+  change("cfg-speech-endpoint", "vertex-transcribe");
+  assert.equal(ui.element("cfg-vertex-location").value, "eu");
+  ui.element("settings-form").fire("submit");
+  await until(() => ui.element("settings-status").textContent === "保存しました。");
+  assert.equal(ui.config().speech.vertexLocation, "eu");
+  assert.equal(ui.config().speech.profiles["vertex-transcribe"].vertexLocation, "eu");
+  ui.element("record").fire("click");
+  await until(() => ui.element("mode").dataset.recording === "true");
+  ui.element("record").fire("click");
+  await until(() => ui.element("input").value === "Vertex result");
+  assert.equal(ui.requests[0].vertex, true);
+  assert.equal(ui.requests[0].url, "https://aiplatform.eu.rep.googleapis.com/v1beta1/projects/my-project/locations/eu/publishers/google/models/gemini-transcribe-1:generateContent");
+  assert.deepEqual(Object.keys(ui.requests[0].headers), ["Content-Type"]);
 });
 
 test("Vertex JSON replaces the saved project and persists it without manual entry", async (t) => {

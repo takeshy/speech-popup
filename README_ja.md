@@ -32,14 +32,14 @@ Wails 製の常駐型 **音声入力ポップアップ**。ホットキーで呼
 | 方式 | 設定 | 備考 |
 |---|---|---|
 | OpenAI Live | `provider = "live"`, `endpoint_type = "openai"` | `gpt-live-transcribe`。API Key |
-| Gemini Live | `provider = "live"`, `endpoint_type = "gemini-transcribe"` | `gemini-3.5-transcribe-live`。API Key |
-| Vertex AI Live | `provider = "live"`, `endpoint_type = "vertex-transcribe"` | `gemini-3.5-transcribe-live-preview`。保存済みのプロジェクトと Google OAuth 接続 |
+| Gemini Live | `provider = "live"`, `endpoint_type = "gemini-transcribe"` | `gemini-transcribe-live-1`。API Key |
+| Vertex AI Live | `provider = "live"`, `endpoint_type = "vertex-transcribe"` | `us` / `eu` → `gemini-transcribe-live-1`, `global` → `gemini-3.5-transcribe-live-preview` |
 | OpenAI | `endpoint_type = "openai"` | `POST {base_url}/audio/transcriptions`。`whisper-1` / `gpt-4o-transcribe` など |
 | OpenAI 互換 (自前ホスト) | `endpoint_type = "custom"` | 同上。Groq・LM Studio・vLLM など |
 | whisper.cpp server | `endpoint_type = "whisper-cpp"` | `POST {base_url}/inference`。ローカルの平文 HTTP を許可。Model 不要 |
 | Azure MAI Transcribe | `endpoint_type = "azure-mai-transcribe"` | Azure Speech API Key |
-| Gemini API | `endpoint_type = "gemini-transcribe"` | `gemini-3.5-transcribe` に音声を inline で渡す。API Key |
-| Vertex AI | `endpoint_type = "vertex-transcribe"` | `gemini-3.5-transcribe-preview`。Google OAuth (デスクトップクライアント JSON) |
+| Gemini API | `endpoint_type = "gemini-transcribe"` | `gemini-transcribe-1` に音声を inline で渡す。API Key |
+| Vertex AI | `endpoint_type = "vertex-transcribe"` | `us` / `eu` → `gemini-transcribe-1`, `global` → `gemini-3.5-transcribe-preview` |
 | ブラウザ音声認識 | `provider = "browser"` | WebView の `SpeechRecognition`。逐次認識だが **WebKitGTK / WebView2 は非対応**。対応環境でのみ選択してください |
 
 UI・設定・ヘルプ・トレイメニューは英語と日本語に対応し、設定の **表示言語 → English / 日本語** で選択し、保存すると即時に切り替わります。未設定時の初期値は WebView の優先言語から判定します（日本語なら日本語、それ以外は英語）。書き起こす音声の言語とは別の設定です。
@@ -214,6 +214,7 @@ send_phrase = "以上"
 replacements = "日記書いて => /daily"
 # vertex-transcribe で使う Google Cloud プロジェクト ID
 vertex_project_id = ""
+vertex_location = "global" # global, us, eu
 # ポップアップを開いた直後に録音を開始する
 auto_start = true
 
@@ -244,15 +245,15 @@ accelerator = "Ctrl+8"
 
 ### サービスごとの設定の記憶
 
-Gemini Live を使うには、方式を**ライブ書き起こし**、サービスを **Gemini API** に設定し、Gemini API Key を入力して保存します。Google はこのモデルの無料枠を案内しています。[Gemini API の料金](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-transcribe-live)
+サービスを **Gemini API** に設定し、API Key を入力して保存します。**録音して送信**では **Gemini Transcribe 1**、**ライブ書き起こし**では **Gemini Transcribe Live 1** を使用します。設定済みの Gemini API キーはそのまま使えます。方式を切り替えると、使用するモデル名が設定画面に表示されます。無料枠と料金は [Gemini API の料金](https://ai.google.dev/gemini-api/docs/pricing#gemini-transcribe-live-1) を参照してください。
 
-方式を **ライブ書き起こし** にすると、OpenAI は `gpt-live-transcribe`、Gemini API は `gemini-3.5-transcribe-live`、Vertex AI は `gemini-3.5-transcribe-live-preview` を使用します。途中結果を入力欄へ表示し、確定結果だけに置換・音声コマンド・コピーして閉じる合図を適用します。ライブ方式では Base URL と Model は固定されます。OpenAI と Gemini API は各サービスに保存した API Key、Vertex AI は保存済みのプロジェクトと Google OAuth 接続を再利用します。接続と認証情報は Go バックエンド側で扱われ、WebSocket URLには含めません。
+**ライブ書き起こし**では途中結果を入力欄へ表示し、確定結果だけに置換・音声コマンド・コピーして閉じる合図を適用します。OpenAI と Gemini API は各サービスに保存した API Key、Vertex AI は保存済みのプロジェクトと Google OAuth 接続を再利用します。接続と認証情報は Go バックエンド側で扱い、WebSocket URL に認証情報を含めません。
 
 OpenAI Live では、途中結果の末尾に「コピーして閉じる」合図が現れ、設定した無音時間が続くと自動で認識結果の確定を要求します。確定結果にも合図が含まれる場合に、その語を除いてコピーして閉じます。無音時間が0の場合も、この合図だけは1秒の無音で確定を要求します。
 
 OpenAI Live は録音中に文章を手で修正したりカーソルを移動したりしても、その後に届く認識結果を現在の入力位置へ追加します。編集済みの部分を後から届く確定結果で上書きしません。ポップアップを閉じると録音と接続を終了し、再表示時は `auto_start = true` なら新しい接続で再開します。
 
-**Base URL・API Key・Model・言語・Vertex のプロジェクト ID** はサービスごとに記憶し、切り替えると前回の値を復元します。初めて選ぶサービスには初期値が入り、キーは空欄になります。**保存**すると全サービスの設定が `config.toml` に保存され、アプリ再起動後も保持されます。保存せず閉じた変更は破棄されます。無音秒数・自動録音・置換ルールは共通設定です。
+**Base URL・API Key・Model・言語・Vertex のプロジェクト ID とロケーション** はサービスごとに記憶し、切り替えると前回の値を復元します。初めて選ぶサービスには初期値が入り、キーは空欄になります。**保存**すると全サービスの設定が `config.toml` に保存され、アプリ再起動後も保持されます。保存せず閉じた変更は破棄されます。無音秒数・自動録音・置換ルールは共通設定です。
 
 **聞き取り言語**はサービス別のプルダウンで選びます。言語名は表示言語と現地語を併記します。OpenAI は Whisper の公開言語候補、whisper.cpp は言語カタログ、Gemini/Vertex は地域付きのコード、Azure MAI はモデル別の言語候補を使用します。ブラウザや自前ホストで実際に使える言語は接続先・モデルに依存します。一覧にない言語は **その他（言語コード指定）** で入力でき、既存の言語コードも保持されます。HTTP サービスでは自動検出も選べます。ブラウザでは WebView の言語を使う選択肢になります。
 
@@ -296,7 +297,7 @@ Base URL に API のパスやクエリは付けません。アプリが [MAI Tra
 
 1. Google Cloud で「デスクトップアプリ」タイプの OAuth クライアントを作り、JSON をダウンロード
 2. 設定 → サービス = `Vertex AI` → **JSON を選択して Google に接続** → JSON を選択 → ブラウザで認可
-3. 設定を保存。プロジェクト ID は JSON から自動取得するため、入力は不要です。
+3. [Gemini Transcribe 1 と Gemini Transcribe Live 1](https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1#regional-availability) を使うには、**Vertex AI のロケーション**で **us** または **eu** を選んで保存します。既定の **global** では従来の Gemini 3.5 Transcribe Preview を使用します。プロジェクト ID は JSON から自動取得します。
 
 プロジェクト ID は OAuth 接続と一緒に保存され、設定の再表示やサービス切り替え時に復元されます。OAuth 認証情報は設定ディレクトリ内の `credentials/vertex-oauth.json` に 0600 で保存され、サービス切り替え・アプリ再起動後も保持されます。アクセストークンの期限が近づくと、保存したリフレッシュトークンで自動更新します。**接続を解除**すると Google 側への失効リクエストを試み、ローカルの認証情報を削除します。
 

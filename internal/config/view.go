@@ -57,6 +57,7 @@ type SpeechView struct {
 	SendPhrase         string                   `json:"sendPhrase"`
 	Replacements       string                   `json:"replacements"`
 	VertexProjectID    string                   `json:"vertexProjectId"`
+	VertexLocation     string                   `json:"vertexLocation"`
 	AutoStart          bool                     `json:"autoStart"`
 }
 
@@ -83,6 +84,7 @@ func ToView(c *Config) View {
 	v.Speech.QuestionPhrases = cloneSendPhrases(c.Speech.QuestionPhrases)
 	v.Speech.NewlinePhrases = cloneSendPhrases(c.Speech.NewlinePhrases)
 	v.Speech.VertexProjectID = c.Speech.VertexProjectID
+	v.Speech.VertexLocation = c.Speech.VertexLocation
 	v.Speech.AutoStart = c.Speech.AutoStart
 	v.Clipboard.Backend = c.Clipboard.Backend
 	v.Clipboard.AutoPaste = c.Clipboard.AutoPaste
@@ -180,6 +182,7 @@ func speechFromView(v SpeechView) (*SpeechConfig, error) {
 	s.QuestionPhrases = cloneSendPhrases(v.QuestionPhrases)
 	s.NewlinePhrases = cloneSendPhrases(v.NewlinePhrases)
 	s.VertexProjectID = strings.TrimSpace(v.VertexProjectID)
+	s.VertexLocation = strings.TrimSpace(v.VertexLocation)
 	s.AutoStart = v.AutoStart
 	s.Replacements = strings.TrimSpace(v.Replacements)
 	if len([]rune(s.Replacements)) > maxReplacementChars {
@@ -206,6 +209,9 @@ func speechFromView(v SpeechView) (*SpeechConfig, error) {
 	}
 	switch {
 	case s.EndpointType == EndpointVertex:
+		if VertexHost(s.VertexLocation) == "" {
+			return nil, errors.New(i18n.T("Vertex AI のロケーションは global / us / eu から選択してください。"))
+		}
 		if !projectIDPattern.MatchString(s.VertexProjectID) {
 			return nil, errors.New(i18n.T("Vertex AI の OAuth クライアント JSON を選択して Google に接続してください"))
 		}

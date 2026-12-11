@@ -101,11 +101,17 @@
         <div class="field-row" id="row-api-key">
           <label class="wide">API Key <input id="cfg-speech-api-key" type="password" placeholder="sk-..." spellcheck="false" autocomplete="off"></label>
         </div>
+        <div class="field-row" id="row-vertex-location" hidden>
+          <label>Vertex AI のロケーション
+            <select id="cfg-vertex-location">
+              <option value="global">global (Gemini 3.5 Transcribe Preview)</option>
+              <option value="us">us (Gemini Transcribe 1)</option>
+              <option value="eu">eu (Gemini Transcribe 1)</option>
+            </select>
+          </label>
+        </div>
         <div class="field-row" id="row-model">
           <label class="wide">Model <input id="cfg-speech-model" type="text" placeholder="whisper-1" spellcheck="false"></label>
-        </div>
-        <div class="field-row" id="row-gemini-live" hidden>
-          <span class="settings-note">Gemini Live は Gemini API Key を使って録音中に書き起こします (gemini-3.5-transcribe-live)。</span>
         </div>
         <div class="field-row" id="row-vertex">
           <span id="vertex-status" class="settings-note"></span>

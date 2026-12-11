@@ -26,7 +26,7 @@ export function speechSupported() {
 //   getText()     -> the complete editor contents, for copy & close
 //   onSend(text)  -> the user spoke a send phrase: copy & close
 //   onState(s)    -> status/error/meter updates for the UI
-//   transport(request) -> the Go HTTP proxy
+//   transport(request, endpointType) -> the Go HTTP proxy
 export function createRecorder({ getSettings, getBase, getText, onInput, onSend, onState, transport, now = () => performance.now() }) {
   let active = null;
   // Complete, independently decodable chunks, kept in order until accepted.

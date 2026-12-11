@@ -36,7 +36,7 @@ test("transcriptionURL appends the per-service path", () => {
   );
   assert.equal(
     transcriptionURL("", "gemini-transcribe"),
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent"
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent"
   );
   assert.equal(
     transcriptionURL("", "vertex-transcribe", "my-project"),
@@ -49,6 +49,22 @@ test("transcriptionURL rejects URLs that could leak the API key", () => {
   assert.throws(() => transcriptionURL("https://example.com/v1?token=x", "custom"));
   assert.throws(() => transcriptionURL("ftp://example.com/v1", "custom"));
   assert.throws(() => transcriptionURL("", "vertex-transcribe", "bad project"));
+});
+
+test("Vertex Transcribe 1 uses matching regional endpoints and ignores stored URL and model", () => {
+  const vertex = { ...baseSettings, endpointType: "vertex-transcribe", vertexProjectId: "my-project",
+    baseUrl: "https://untrusted.example", model: "gemini-3.5-transcribe-preview" };
+  for (const vertexLocation of ["us", "eu"]) {
+    const settings = { ...vertex, vertexLocation };
+    const host = `aiplatform.${vertexLocation}.rep.googleapis.com`;
+    assert.equal(validateSpeechSettings(settings),
+      `https://${host}/v1beta1/projects/my-project/locations/${vertexLocation}/publishers/google/models/gemini-transcribe-1:generateContent`);
+    assert.equal(validateSpeechSettings({ ...settings, provider: "live" }),
+      `wss://${host}/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent`);
+  }
+  for (const provider of ["openai-compatible", "live"]) {
+    assert.throws(() => validateSpeechSettings({ ...vertex, provider, vertexLocation: "us.example.com" }), /Vertex AI/);
+  }
 });
 
 test("isGoogleEndpoint and endpointPreset stay in step", () => {
@@ -206,7 +222,7 @@ test("transcribeSpeech sends Gemini inline audio with the API key header", async
   let request;
   const text = await transcribeSpeech(
     encodeSpeechWav(Float32Array.from([0.1])),
-    { ...baseSettings, endpointType: "gemini-transcribe", apiKey: "gem-key", language: "ja" },
+    { ...baseSettings, endpointType: "gemini-transcribe", apiKey: "gem-key", language: "ja", model: "gemini-3.5-transcribe" },
     async (r) => {
       request = r;
       return {
@@ -221,6 +237,7 @@ test("transcribeSpeech sends Gemini inline audio with the API key header", async
     fakeSignal()
   );
   assert.equal(text, "おはよう");
+  assert.equal(request.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent");
   assert.equal(request.headers["x-goog-api-key"], "gem-key");
   const payload = JSON.parse(Buffer.from(request.bodyBase64, "base64").toString("utf8"));
   assert.equal(payload.contents[0].parts[0].inlineData.mimeType, "audio/wav");

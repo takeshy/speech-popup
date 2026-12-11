@@ -79,12 +79,17 @@ func (a *App) StartLiveSpeech() (string, error) {
 		endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 		headers.Set("x-goog-api-key", speech.APIKey)
 	} else {
+		host := config.VertexHost(speech.VertexLocation)
+		if host == "" {
+			cancel()
+			return "", errors.New("invalid Vertex AI location")
+		}
 		token, err := a.vertexOAuthAccessToken()
 		if err != nil {
 			cancel()
 			return "", err
 		}
-		endpoint = "wss://aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
+		endpoint = "wss://" + host + "/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
 		headers.Set("Authorization", "Bearer "+token)
 	}
 	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPHeader: headers, HTTPClient: &http.Client{Transport: publicNetworkTransport()}})
@@ -164,9 +169,14 @@ func liveSpeechSetup(speech config.SpeechConfig) any {
 	if language != "" {
 		languages = append(languages, language)
 	}
-	model := "models/gemini-3.5-transcribe-live"
+	model := "models/gemini-transcribe-live-1"
 	if speech.EndpointType == config.EndpointVertex {
-		model = fmt.Sprintf("projects/%s/locations/global/publishers/google/models/gemini-3.5-transcribe-live-preview", speech.VertexProjectID)
+		location := speech.VertexLocation
+		if location == "" || location == "global" {
+			location = "global"
+			model = "models/gemini-3.5-transcribe-live-preview"
+		}
+		model = fmt.Sprintf("projects/%s/locations/%s/publishers/google/%s", speech.VertexProjectID, location, model)
 	}
 	return map[string]any{"setup": map[string]any{
 		"model":            model,

@@ -124,6 +124,10 @@ func TestFromViewGeminiRequiresKeyAndVertexRequiresProject(t *testing.T) {
 	if _, err := FromView(v); err != nil {
 		t.Fatalf("vertex with a project id: %v", err)
 	}
+	v.Speech.VertexLocation = "us-central1"
+	if _, err := FromView(v); err == nil {
+		t.Fatal("accepted unsupported Vertex location")
+	}
 }
 
 func TestFromViewWhisperCPPNeedsNoModelAndAllowsHTTP(t *testing.T) {
@@ -184,10 +188,13 @@ func TestAzureMAISettingsSaveAndReload(t *testing.T) {
 
 func TestServiceProfilesRoundTripAndIsolation(t *testing.T) {
 	v := validView()
+	v.Speech.EndpointType = EndpointVertex
+	v.Speech.VertexProjectID = "my-project"
+	v.Speech.VertexLocation = "eu"
 	v.Speech.Profiles = map[string]SpeechProfile{
 		EndpointOpenAI:   {BaseURL: "https://openai.example/v1", APIKey: `key\with"quotes#`, Model: "whisper-1", Language: "en"},
 		EndpointAzureMAI: {BaseURL: "https://azure.example", APIKey: "azure-key", Model: "MAI-Transcribe-2", Language: "ja"},
-		EndpointVertex:   {VertexProjectID: "my-project", Language: "auto"},
+		EndpointVertex:   {VertexProjectID: "my-project", VertexLocation: "eu", Language: "auto"},
 	}
 	cfg, err := FromView(v)
 	if err != nil {
@@ -198,6 +205,9 @@ func TestServiceProfilesRoundTripAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ToView(LoadFrom(path))
+	if got.Speech.VertexLocation != "eu" {
+		t.Fatalf("Vertex location after reload = %q", got.Speech.VertexLocation)
+	}
 	if !reflect.DeepEqual(got.Speech.Profiles, v.Speech.Profiles) {
 		t.Fatal("service profiles changed after reload")
 	}

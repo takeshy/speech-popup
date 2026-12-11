@@ -2,19 +2,29 @@ package main
 
 import (
 	"fmt"
-	"github.com/takeshy/speech-popup/internal/i18n"
 	"regexp"
 	"strings"
+
+	"github.com/takeshy/speech-popup/internal/config"
+	"github.com/takeshy/speech-popup/internal/i18n"
 )
 
-// Vertex AI speech support, ported from gemihub-desktop. OAuth credentials are
-// only ever attached to this fixed model and endpoint, so a tampered Base URL
-// in config.toml cannot send the access token anywhere else.
-var vertexSpeechURLPattern = regexp.MustCompile(`^https://aiplatform\.googleapis\.com/v1beta1/projects/[a-zA-Z0-9][a-zA-Z0-9_-]*/locations/global/publishers/google/models/gemini-3\.5-transcribe-preview:generateContent$`)
+var vertexSpeechURLPattern = regexp.MustCompile(`^https://([^/]+)/v1beta1/projects/[a-zA-Z0-9][a-zA-Z0-9_-]*/locations/(global|us|eu)/publishers/google/models/([^/]+):generateContent$`)
+
+// Check the host, location and model together before retrieving credentials.
+func validVertexSpeechURL(raw string) bool {
+	match := vertexSpeechURLPattern.FindStringSubmatch(raw)
+	if match == nil || match[1] != config.VertexHost(match[2]) {
+		return false
+	}
+	if match[2] == "global" {
+		return match[3] == "gemini-3.5-transcribe-preview"
+	}
+	return match[3] == "gemini-transcribe-1"
+}
 
 // VertexSpeechHTTPRequest posts a recording to Vertex AI, attaching the stored
-// Google OAuth access token. The frontend routes aiplatform.googleapis.com here
-// instead of through SpeechHTTPRequest.
+// Google OAuth access token.
 func (a *App) VertexSpeechHTTPRequest(request ExternalHTTPRequest) (*ExternalHTTPResponse, error) {
 	return vertexSpeechHTTPRequest(request, a.vertexOAuthAccessToken, func(r ExternalHTTPRequest) (*ExternalHTTPResponse, error) {
 		return a.doExternalHTTPRequest(r, false)
@@ -22,7 +32,7 @@ func (a *App) VertexSpeechHTTPRequest(request ExternalHTTPRequest) (*ExternalHTT
 }
 
 func vertexSpeechHTTPRequest(request ExternalHTTPRequest, accessToken func() (string, error), send func(ExternalHTTPRequest) (*ExternalHTTPResponse, error)) (*ExternalHTTPResponse, error) {
-	if !vertexSpeechURLPattern.MatchString(request.URL) || request.Method != "POST" {
+	if !validVertexSpeechURL(request.URL) || request.Method != "POST" {
 		return nil, fmt.Errorf("invalid Vertex AI speech endpoint or method")
 	}
 	token, err := accessToken()

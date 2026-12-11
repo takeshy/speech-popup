@@ -12,6 +12,7 @@ var messages = map[string]string{
 	"%s は他のアプリが既に登録しているため使えません。設定で別のキーにしてください。":                                   "%s is registered by another application. Choose a different hotkey in Settings.",
 	"ホットキー %s を登録できません: %v":                                                                                                          "Cannot register hotkey %s: %v",
 	"設定ファイルを書き込めません: %w":                                                                                                             "Cannot write the configuration file: %w",
+	"Vertex AI のロケーションは global / us / eu から選択してください。": "Choose global, us or eu for the Vertex AI location.",
 	"Vertex AI の認証を取得できません。設定で Google に接続し直してください。":                                                                                  "Cannot obtain Vertex AI credentials. Reconnect to Google in Settings.",
 	"Vertex AI を使うには Google へのログインが必要です。":                                                                                            "Sign in to Google to use Vertex AI.",
 	"ウィンドウサイズは 幅 200〜4000 / 高さ 120〜4000 の範囲で指定してください":                                                                                "Window size must be 200–4000 wide and 120–4000 high",

@@ -8,12 +8,17 @@ import (
 
 func TestVertexSpeechHTTPRequestRejectsOtherEndpoints(t *testing.T) {
 	valid := "https://aiplatform.googleapis.com/v1beta1/projects/my-project/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent"
+	regional := "https://aiplatform.us.rep.googleapis.com/v1beta1/projects/p/locations/us/publishers/google/models/gemini-transcribe-1:generateContent"
 	cases := map[string]ExternalHTTPRequest{
-		"another host":   {URL: "https://evil.example.com/v1beta1/projects/p/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent", Method: "POST"},
-		"another model":  {URL: strings.Replace(valid, "gemini-3.5-transcribe-preview", "gemini-anything", 1), Method: "POST"},
-		"another region": {URL: strings.Replace(valid, "locations/global", "locations/us-central1", 1), Method: "POST"},
-		"query appended": {URL: valid + "?key=leak", Method: "POST"},
-		"wrong method":   {URL: valid, Method: "GET"},
+		"mismatched region":   {URL: strings.Replace(regional, "locations/us", "locations/eu", 1), Method: "POST"},
+		"unsupported host":    {URL: strings.Replace(regional, ".us.rep.", ".us.rep.example.", 1), Method: "POST"},
+		"regional preview":    {URL: strings.Replace(regional, "gemini-transcribe-1", "gemini-3.5-transcribe-preview", 1), Method: "POST"},
+		"global Transcribe 1": {URL: strings.Replace(valid, "gemini-3.5-transcribe-preview", "gemini-transcribe-1", 1), Method: "POST"},
+		"another host":        {URL: "https://evil.example.com/v1beta1/projects/p/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent", Method: "POST"},
+		"another model":       {URL: strings.Replace(valid, "gemini-3.5-transcribe-preview", "gemini-anything", 1), Method: "POST"},
+		"another region":      {URL: strings.Replace(valid, "locations/global", "locations/us-central1", 1), Method: "POST"},
+		"query appended":      {URL: valid + "?key=leak", Method: "POST"},
+		"wrong method":        {URL: valid, Method: "GET"},
 	}
 	for name, request := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -27,6 +32,15 @@ func TestVertexSpeechHTTPRequestRejectsOtherEndpoints(t *testing.T) {
 				t.Fatal("the request was accepted")
 			}
 		})
+	}
+}
+
+func TestVertexRegionalSpeechURLs(t *testing.T) {
+	for _, location := range []string{"us", "eu"} {
+		url := "https://aiplatform." + location + ".rep.googleapis.com/v1beta1/projects/p/locations/" + location + "/publishers/google/models/gemini-transcribe-1:generateContent"
+		if !validVertexSpeechURL(url) {
+			t.Errorf("rejected %s", url)
+		}
 	}
 }
 

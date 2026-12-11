@@ -63,7 +63,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     apiKey: document.getElementById("row-api-key"),
     model: document.getElementById("row-model"),
     microphone: document.getElementById("row-microphone"),
-    geminiLive: document.getElementById("row-gemini-live"),
+    vertexLocation: document.getElementById("row-vertex-location"),
     vertex: document.getElementById("row-vertex")
   };
   const cfgFields = {
@@ -72,6 +72,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     speechBaseUrl: document.getElementById("cfg-speech-base-url"),
     speechApiKey: document.getElementById("cfg-speech-api-key"),
     speechModel: document.getElementById("cfg-speech-model"),
+    vertexLocation: document.getElementById("cfg-vertex-location"),
     microphone: document.getElementById("cfg-speech-microphone"),
     speechLanguage: document.getElementById("cfg-speech-language"),
     speechSilence: document.getElementById("cfg-speech-silence"),
@@ -181,10 +182,10 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
 
   // speechTransport routes each request to the Go proxy. Vertex AI goes through
   // its own binding, which is the only place the stored OAuth token is used.
-  async function speechTransport(request) {
+  async function speechTransport(request, endpointType) {
     const app = appBinding();
     if (!app) throw new Error(t("バックエンドに接続できません。"));
-    if (new URL(request.url).hostname === "aiplatform.googleapis.com") {
+    if (endpointType === "vertex-transcribe") {
       return await app.VertexSpeechHTTPRequest(request);
     }
     return await app.SpeechHTTPRequest(request);
@@ -315,7 +316,8 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
       sendPhrase: initialSendPhrase(speech),
       symbolCommands: speechCommandsFor(speech),
       replacements: parseReplacementRules(speech.replacements ?? ""),
-      vertexProjectId: speech.vertexProjectId ?? ""
+      vertexProjectId: speech.vertexProjectId ?? "",
+      vertexLocation: speech.vertexLocation || "global"
     };
   }
 
@@ -677,7 +679,8 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
       apiKey: cfgFields.speechApiKey.value.trim(),
       model: cfgFields.speechModel.value.trim(),
       language: readSpeechLanguage(),
-      vertexProjectId: formVertexProjectId
+      vertexProjectId: formVertexProjectId,
+      vertexLocation: formEndpoint === "vertex-transcribe" ? cfgFields.vertexLocation.value : ""
     };
   }
 
@@ -704,6 +707,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     fillReplacementRows(view.speech.replacements ?? "");
     fillSymbolCommands();
     formVertexProjectId = view.speech.vertexProjectId ?? "";
+    cfgFields.vertexLocation.value = view.speech.vertexLocation || "global";
     cfgFields.speechAutoStart.checked = view.speech.autoStart;
     cfgFields.windowWidth.value = String(view.window.width);
     cfgFields.windowHeight.value = String(view.window.height);
@@ -848,6 +852,9 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
   }
 
   function readSettingsForm() {
+    if (formEndpoint === "vertex-transcribe" && !cfgFields.vertexLocation.value && cfgFields.speechProvider.value !== "browser") {
+      throw new Error(t("Vertex AI のロケーションは global / us / eu から選択してください。"));
+    }
     rememberService();
     switchSendPhraseLanguage();
     return {
@@ -869,6 +876,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
         questionPhrases: structuredClone(questionPhrases),
         newlinePhrases: structuredClone(newlinePhrases),
         vertexProjectId: formVertexProjectId,
+        vertexLocation: serviceProfiles[formEndpoint].vertexLocation,
         autoStart: cfgFields.speechAutoStart.checked
       },
       window: {
@@ -913,10 +921,25 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     rows.endpoint.hidden = browser;
     rows.baseUrl.hidden = browser || google || live;
     rows.apiKey.hidden = browser || endpointType === "whisper-cpp" || endpointType === "vertex-transcribe";
-    rows.model.hidden = browser || live || google || endpointType === "whisper-cpp";
+    rows.model.hidden = browser || (live && !google) || endpointType === "whisper-cpp";
+    cfgFields.speechModel.readOnly = google;
+    if (google) updateGooglePreset();
     rows.vertex.hidden = browser || endpointType !== "vertex-transcribe";
-    rows.geminiLive.hidden = !live || endpointType !== "gemini-transcribe";
+    rows.vertexLocation.hidden = rows.vertex.hidden;
     if (!rows.vertex.hidden) void refreshVertexStatus();
+  }
+
+  // Google's model and host are fixed by service, mode and location, even
+  // when an older profile still contains the previous model ID.
+  function updateGooglePreset() {
+    const location = cfgFields.vertexLocation.value;
+    if (formEndpoint === "vertex-transcribe" && !location) {
+      cfgFields.speechModel.value = "";
+      return;
+    }
+    const preset = endpointPreset(formEndpoint, location, cfgFields.speechProvider.value === "live");
+    cfgFields.speechBaseUrl.value = preset.baseUrl;
+    cfgFields.speechModel.value = preset.model;
   }
 
   function applyEndpointPreset() {
@@ -929,6 +952,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     renderSpeechLanguages(preset.language ?? "auto");
     switchSendPhraseLanguage();
     formVertexProjectId = preset.vertexProjectId ?? "";
+    cfgFields.vertexLocation.value = preset.vertexLocation || "global";
     updateSpeechFieldVisibility();
   }
 
@@ -1158,6 +1182,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
   cfgFields.microphone.addEventListener("change", () => { microphoneStatusEl.textContent = ""; });
   checkMicrophoneButton.addEventListener("click", () => void refreshMicrophones(true));
   cfgFields.speechEndpoint.addEventListener("change", applyEndpointPreset);
+  cfgFields.vertexLocation.addEventListener("change", updateGooglePreset);
   cfgFields.speechModel.addEventListener("change", () => renderSpeechLanguages());
   cfgFields.speechLanguage.addEventListener("change", () => {
     updateCustomSpeechLanguage();

@@ -25,20 +25,25 @@ export function isGoogleEndpoint(endpointType) {
 
 // Defaults for services without a saved profile. Credentials belong only to
 // their own service and must never carry over to a different API.
-export function endpointPreset(endpointType) {
+export function endpointPreset(endpointType, vertexLocation = "global", live = false) {
+  const transcribeModel = live ? "gemini-transcribe-live-1" : "gemini-transcribe-1";
   switch (endpointType) {
     case "gemini-transcribe":
       return {
         baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-        model: "gemini-3.5-transcribe",
+        model: transcribeModel,
         language: "auto"
       };
-    case "vertex-transcribe":
+    case "vertex-transcribe": {
+      const host = vertexHost(vertexLocation);
       return {
-        baseUrl: "https://aiplatform.googleapis.com/v1beta1",
-        model: "gemini-3.5-transcribe-preview",
+        baseUrl: `https://${host}/v1beta1`,
+        model: vertexLocation === "global"
+          ? (live ? "gemini-3.5-transcribe-live-preview" : "gemini-3.5-transcribe-preview")
+          : transcribeModel,
         language: "auto"
       };
+    }
     case "whisper-cpp":
       return { baseUrl: "http://127.0.0.1:8080", model: "", language: "auto" };
     case "azure-mai-transcribe":
@@ -50,16 +55,24 @@ export function endpointPreset(endpointType) {
   }
 }
 
-export function transcriptionURL(baseUrl, endpointType = "openai", vertexProjectId = "") {
+function vertexHost(location) {
+  if (location === "global") return "aiplatform.googleapis.com";
+  if (location === "us" || location === "eu") return `aiplatform.${location}.rep.googleapis.com`;
+  throw new Error(t("Vertex AI のロケーションは global / us / eu から選択してください。"));
+}
+
+export function transcriptionURL(baseUrl, endpointType = "openai", vertexProjectId = "", vertexLocation = "global") {
   if (endpointType === "vertex-transcribe") {
     const project = vertexProjectId.trim();
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(project)) {
       throw new Error(t("Vertex AI の OAuth クライアント JSON を選択して Google に接続し、設定を保存してください。"));
     }
-    return `https://aiplatform.googleapis.com/v1beta1/projects/${project}/locations/global/publishers/google/models/gemini-3.5-transcribe-preview:generateContent`;
+    const preset = endpointPreset(endpointType, vertexLocation);
+    return `${preset.baseUrl}/projects/${project}/locations/${vertexLocation}/publishers/google/models/${preset.model}:generateContent`;
   }
   if (endpointType === "gemini-transcribe") {
-    return "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent";
+    const preset = endpointPreset(endpointType);
+    return `${preset.baseUrl}/models/${preset.model}:generateContent`;
   }
   const url = new URL(baseUrl.trim());
   if (
@@ -225,10 +238,12 @@ export function validateSpeechSettings(settings) {
       throw new Error(t("言語は auto か BCP-47 (ja / en-US など) で指定してください。"));
     }
     if (settings.endpointType === "openai") return "wss://api.openai.com/v1/realtime?intent=transcription";
-    if (settings.endpointType === "vertex-transcribe") return "wss://aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent";
+    if (settings.endpointType === "vertex-transcribe") {
+      return `wss://${vertexHost(settings.vertexLocation || "global")}/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent`;
+    }
     return "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
   }
-  const url = transcriptionURL(settings.baseUrl, settings.endpointType, settings.vertexProjectId ?? "");
+  const url = transcriptionURL(settings.baseUrl, settings.endpointType, settings.vertexProjectId ?? "", settings.vertexLocation || "global");
   if (settings.endpointType === "azure-mai-transcribe" && !settings.apiKey.trim()) {
     throw new Error(t("Azure MAI Transcribe の API Key を設定してください。"));
   }
@@ -354,7 +369,7 @@ export async function transcribeSpeech(audio, settings, transport, signal) {
     else if (settings.apiKey.trim()) headers.Authorization = `Bearer ${settings.apiKey.trim()}`;
   }
   signal.throwIfAborted();
-  const response = await transport({ url, method: "POST", headers, bodyBase64 });
+  const response = await transport({ url, method: "POST", headers, bodyBase64 }, settings.endpointType);
   signal.throwIfAborted();
   // Never echo server error bodies, which may contain credentials or the
   // recorded text itself.

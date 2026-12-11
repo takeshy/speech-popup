@@ -31,22 +31,22 @@ Replacement rules turn a spoken phrase into text that is difficult or impossible
 
 ## Speech services
 
-| Service | Configuration | Authentication |
+| Service | Configuration | Authentication and model |
 |---|---|---|
 | Browser speech recognition | `provider = "browser"` | WebView-dependent |
 | OpenAI Live | `provider = "live"`, `endpoint_type = "openai"` | Your API key; `gpt-live-transcribe` |
-| Gemini Live | `provider = "live"`, `endpoint_type = "gemini-transcribe"` | Your API key; `gemini-3.5-transcribe-live` |
-| Vertex AI Live | `provider = "live"`, `endpoint_type = "vertex-transcribe"` | The saved Vertex project and Google OAuth connection; `gemini-3.5-transcribe-live-preview` |
+| Gemini Live | `provider = "live"`, `endpoint_type = "gemini-transcribe"` | Your API key, `gemini-transcribe-live-1` |
+| Vertex AI Live | `provider = "live"`, `endpoint_type = "vertex-transcribe"` | `us` / `eu` → `gemini-transcribe-live-1`, `global` → `gemini-3.5-transcribe-live-preview` |
 | OpenAI | `endpoint_type = "openai"` | Your API key |
 | OpenAI compatible / self-hosted | `endpoint_type = "custom"` | As required by your server |
 | whisper.cpp server | `endpoint_type = "whisper-cpp"` | Local server; no model field required |
 | Azure MAI Transcribe | `endpoint_type = "azure-mai-transcribe"` | Azure Speech API Key |
-| Gemini API | `endpoint_type = "gemini-transcribe"` | Your API key |
-| Vertex AI | `endpoint_type = "vertex-transcribe"` | Google OAuth desktop client and Cloud project |
+| Gemini API | `endpoint_type = "gemini-transcribe"` | Your API key, `gemini-transcribe-1` |
+| Vertex AI | `endpoint_type = "vertex-transcribe"` | `us` / `eu` → `gemini-transcribe-1`, `global` → `gemini-3.5-transcribe-preview` |
 
 The default is browser recognition, but **WebKitGTK and many WebView2 installations do not provide a working recognition backend**. If unavailable, open Settings and choose a recording-based service. Cloud accounts, API usage charges and local models are not included with the app.
 
-Recording-based services receive 16 kHz mono WAV audio through the Go backend, avoiding WebView CORS issues. Each recording session is limited to five minutes, with up to 20 MB of queued audio. The Vertex binding only attaches OAuth credentials to its fixed model endpoint.
+Recording-based services receive 16 kHz mono WAV audio through the Go backend, avoiding WebView CORS issues. Each recording session is limited to five minutes, with up to 20 MB of queued audio. The Vertex binding only attaches OAuth credentials to approved combinations of host, location and model.
 
 ## Requirements
 
@@ -171,6 +171,7 @@ silence_seconds = 3 # 0 disables silence detection
 send_phrase = "以上"
 replacements = "日記書いて => /daily" # one rule per line, for text you cannot dictate
 vertex_project_id = ""
+vertex_location = "global" # global, us, eu
 auto_start = true
 
 [clipboard]
@@ -190,15 +191,15 @@ In **Settings → Voice input**, choose **Microphone** for recorded and live tra
 
 ### Remembered service settings
 
-To use Gemini Live, select **Live transcription → Gemini API**, enter your Gemini API key, and save. Google lists a free tier for this model. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-transcribe-live)
+Select **Gemini API** and enter your API key once. Recorded transcription uses **Gemini Transcribe 1** and live transcription uses **Gemini Transcribe Live 1**. Existing Gemini API profiles use the new models automatically. Settings shows the active model for each mode. See [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-transcribe-live-1) for free tier availability and rates.
 
-Choose **Live transcription** to use `gpt-live-transcribe` with OpenAI, `gemini-3.5-transcribe-live` with the Gemini API, or `gemini-3.5-transcribe-live-preview` with Vertex AI. Interim text is shown in the editor; replacements, voice commands, and the copy-and-close phrase run only on final text. Live Base URLs and models are fixed. OpenAI and Gemini API use the API key saved in their service profile; Vertex AI reuses its saved project and Google OAuth connection. The Go backend owns the connection and credentials, so credentials are not placed in the WebSocket URL.
+**Live transcription** shows interim text in the editor. Replacements, voice commands and the copy-and-close phrase run only on final text. OpenAI and Gemini API use their saved API keys. Vertex AI uses the saved project and Google OAuth connection. The Go backend keeps credentials out of the WebSocket URL.
 
 OpenAI Live automatically requests a final transcript when the interim text ends with the copy-and-close phrase and the configured silence duration passes. It removes the phrase and copies/closes only if the final transcript confirms it. With silence duration set to 0, this command still requests confirmation after a one-second pause.
 
 During OpenAI Live recording, keyboard edits and cursor movement preserve the text you have edited while new transcription continues at the current insertion point. Later final results do not overwrite those edits. Closing the popup stops recording and disconnects; reopening starts a new connection when `auto_start = true`.
 
-Settings remembers each service's **Base URL, API Key, Model, language, and Vertex project ID**. Switching services restores its previous values; a service used for the first time starts with its defaults and an empty key. Choose **Save** to persist all service profiles in `config.toml` across app restarts. Closing without saving discards edits. Silence duration, automatic recording and the replacement rules remain shared settings.
+Settings remembers each service's **Base URL, API Key, Model, language, Vertex project ID and location**. Switching services restores its previous values; a service used for the first time starts with its defaults and an empty key. Choose **Save** to persist all service profiles in `config.toml` across app restarts. Closing without saving discards edits. Silence duration, automatic recording and the replacement rules remain shared settings.
 
 **Speech language** is a dropdown with service-specific codes and native language names alongside the UI language. OpenAI uses the documented Whisper language suggestions, whisper.cpp uses its language catalog, Gemini/Vertex use regional codes, and Azure MAI uses its model's language list. Browser and self-hosted support depends on the installed engine/model. Choose **Other (language code)** for unlisted languages; existing codes are preserved. Automatic detection remains available for HTTP services; the browser option uses the WebView language.
 
@@ -245,7 +246,7 @@ Once manual recording works, try a pause of about **3 seconds** if you want auto
 
 1. Create a Google Cloud OAuth client of type **Desktop app** and download its JSON.
 2. Select Vertex AI in Settings, choose **Select JSON and connect to Google**, select the JSON and authorize in the browser.
-3. Save settings. The project ID is read automatically from the JSON; no manual entry is needed.
+3. Choose **us** or **eu** under **Vertex AI location** for [Gemini Transcribe 1 and Gemini Transcribe Live 1](https://docs.cloud.google.com/gemini/platform/models/gemini/transcribe-1#regional-availability). The default **global** keeps the previous Gemini 3.5 Transcribe Preview models. Save your settings. The project ID comes from the JSON file.
 
 The project ID is also saved with the OAuth connection, so it is restored when reopening Settings or switching services. OAuth credentials are stored under the config directory in `credentials/vertex-oauth.json` and survive service switches and app restarts. The app refreshes expiring access tokens using the saved refresh token. Disconnect attempts token revocation and removes the local credentials.
 

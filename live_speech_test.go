@@ -38,7 +38,7 @@ func TestLiveSpeechSetup(t *testing.T) {
 		t.Fatalf("Gemini setup = %s", gemini)
 	}
 	geminiSetup := geminiValue["setup"].(map[string]any)
-	if geminiSetup["model"] != "models/gemini-3.5-transcribe-live" {
+	if geminiSetup["model"] != "models/gemini-transcribe-live-1" {
 		t.Fatalf("Gemini model = %v", geminiSetup["model"])
 	}
 	if mode := geminiSetup["inputAudioTranscription"].(map[string]any)["mode"]; mode != "VERBATIM" {
@@ -62,6 +62,24 @@ func TestLiveSpeechSetup(t *testing.T) {
 	}
 	if mode := vertexSetup["inputAudioTranscription"].(map[string]any)["mode"]; mode != "VERBATIM" {
 		t.Fatalf("Vertex transcription mode = %v, want segment-based VERBATIM", mode)
+	}
+}
+
+func TestVertexRegionalLiveSetup(t *testing.T) {
+	for _, location := range []string{"us", "eu"} {
+		speech := config.SpeechConfig{
+			EndpointType: config.EndpointVertex, VertexProjectID: "my-project",
+			VertexLocation: location, Language: "ja-JP", Model: "gemini-3.5-transcribe-preview",
+		}
+		setup := liveSpeechSetup(speech).(map[string]any)["setup"].(map[string]any)
+		want := "projects/my-project/locations/" + location + "/publishers/google/models/gemini-transcribe-live-1"
+		if setup["model"] != want {
+			t.Fatalf("model = %v, want %s", setup["model"], want)
+		}
+		input := setup["inputAudioTranscription"].(map[string]any)
+		if input["mode"] != "VERBATIM" || input["languageCodes"].([]string)[0] != "ja-JP" {
+			t.Fatalf("transcription config = %v", input)
+		}
 	}
 }
 
