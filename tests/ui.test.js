@@ -346,6 +346,41 @@ test("saying 以上 in OpenAI Live confirms, copies and closes without pressing 
   await until(() => ui.liveSessions.length === 2 && ui.element("mode").dataset.recording === "true");
 });
 
+test("continuous dictation sends on a final English over and stops on over alone", async (t) => {
+  const ui = await setup(t, { speech: { provider: "live", language: "en-US", sendPhrase: "over, オーバー" } });
+  ui.events["popup:shown"](["", true]);
+  await until(() => ui.element("mode").dataset.recording === "true");
+  assert.match(ui.element("send-phrase-hint").textContent, /連続入力.*over.*Esc/);
+  const first = ui.liveSession();
+  ui.events["speech:live"]({ sessionId: first, kind: "delta", itemId: "a", text: "Hello over" });
+  ui.liveSilence();
+  await until(() => ui.liveFinishes.length === 1);
+  assert.equal(ui.hides(), 0);
+  ui.events["speech:live"]({ sessionId: first, kind: "final", itemId: "a", text: "Hello OVER." });
+  await until(() => ui.hides() === 1);
+  assert.deepEqual(ui.history(), ["Hello"]);
+
+  ui.events["popup:shown"](["", true]);
+  await until(() => ui.liveSessions.length === 2 && ui.element("mode").dataset.recording === "true");
+  assert.equal(ui.element("input").value, "");
+  ui.events["speech:live"]({ sessionId: ui.liveSession(), kind: "final", itemId: "b", text: "Over." });
+  await until(() => ui.hides() === 2);
+  assert.deepEqual(ui.history(), ["Hello"]);
+  assert.equal(ui.microphoneRequests(), 2);
+});
+
+test("continuous mode respects manual recording and resets on plain show", async (t) => {
+  const ui = await setup(t, { speech: { autoStart: false } });
+  ui.events["popup:shown"](["", true]);
+  assert.match(ui.element("send-phrase-hint").textContent, /連続入力.*Enter.*Esc/);
+  ui.element("input").fire("keydown", { key: "Enter" });
+  await until(() => ui.hides() === 1);
+  ui.events["popup:shown"](["", true]);
+  ui.events["popup:focus-input"](["", false]);
+  assert.equal(ui.element("send-phrase-hint").hidden, true);
+  assert.equal(ui.microphoneRequests(), 0);
+});
+
 test("Gemini Live copies and closes on the Japanese default after upgrading", async (t) => {
   const ui = await setup(t, { speech: {
     provider: "live", endpointType: "gemini-transcribe", language: "ja-JP",

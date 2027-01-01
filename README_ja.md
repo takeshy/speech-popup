@@ -66,6 +66,7 @@ Windows版は [Microsoft Storeからインストール](https://apps.microsoft.c
 speech-popup            デーモンを起動 (常駐)
 speech-popup toggle     表示/非表示をトグル
 speech-popup show       表示、または表示済みの入力欄へフォーカス
+speech-popup show --continuous  自動貼り付けのたびに再表示
 speech-popup hide       非表示
 speech-popup quit       デーモン終了
 speech-popup version    バージョン表示
@@ -78,6 +79,16 @@ speech-popup version    バージョン表示
 5. 最後に合図の言葉（初期値は聞き取り言語に連動。日本語は `以上`）を話すと、その語を除いて 3〜4 を自動で行います。「確認しました以上。」のように認識されても、「確認しました」をコピーして閉じます。
 
 デーモンは常駐するので 2 回目以降の表示は即時です。
+
+### 連続入力
+
+常駐中に `speech-popup show --continuous` を実行します。「確認しました以上」と話すと「確認しました」が貼り付けられ、貼り付けキーの送出から約200ミリ秒後に空の入力欄が再表示されます。`auto_start = true`（既定）なら録音も再開します。**Enter** や **Copy** で貼り付けたときも同じです。
+
+**Esc** を押すか、入力欄が空のときに送信フレーズだけを話すと終了します。空のまま **Enter** を押しても終了します。送信フレーズの既定は日本語が「以上」、英語が「over」です。無音で発話が区切られても、それだけでは貼り付けません。
+
+連続入力には `auto_paste = true`（既定）と、貼り付けキーの送出環境（Linux では `wtype`）が必要です。キーの送出に失敗した場合は再表示しません。通常の `speech-popup show` を実行すると単発入力に戻ります。
+
+`--append` と併用すると、自動で再表示した後も毎回同じ文言を末尾に付けます。本文が空ならその文言だけを貼り付けて終了します。LLM Hub は回答の読み上げを待ってから再表示するため、従来どおり `--append` だけを使います。
 
 ### ホットキー (既定 `Ctrl+8`)
 
@@ -122,6 +133,8 @@ windowrulev2 = noborder, class:^(speech-popup)$
 windowrulev2 = noanim, class:^(speech-popup)$
 
 bind = CTRL, 8, exec, speech-popup show
+# 連続入力用のショートカット（任意）
+bind = CTRL SHIFT, 8, exec, speech-popup show --continuous
 
 exec-once = uwsm app -- speech-popup
 ```

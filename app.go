@@ -44,22 +44,23 @@ type App struct {
 	// pendingOverlay asks the frontend to open Settings or Help as soon as the
 	// window is shown (used by the tray menu).
 	pendingOverlay string
-	// pendingAppend is the marker `show --append` asked for: it is added to the
-	// transcript this popup copies, so the caller can tell its own paste from
-	// any other, and can tell "nothing was dictated" from "not mine".
-	pendingAppend string
+	// actionMu serializes popup commands, copies and automatic reopens.
+	actionMu    sync.Mutex
+	showOptions ipc.Options
+	// A nil pasteAfterHide means there is no paste to send. Otherwise it
+	// holds the options to resume after a successful paste.
+	pasteAfterHide *ipc.Options
+	reopenTimer    *time.Timer
 
-	actionMu       sync.Mutex
-	mu             sync.Mutex
-	visible        bool
-	ready          bool
-	pendingShow    bool
-	pasteAfterHide bool
-	overlayOpen    bool
-	contentHeight  int
-	ipcServer      *ipc.Server
-	liveMu         sync.Mutex
-	liveSpeech     *liveSpeechSession
+	mu            sync.Mutex
+	visible       bool
+	ready         bool
+	pendingShow   bool
+	overlayOpen   bool
+	contentHeight int
+	ipcServer     *ipc.Server
+	liveMu        sync.Mutex
+	liveSpeech    *liveSpeechSession
 }
 
 func NewApp(wailsApp *application.App, cfg *config.Config) *App {
@@ -104,6 +105,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 // ServiceShutdown flushes pending writes and closes the socket.
 func (a *App) ServiceShutdown() error {
+	a.actionMu.Lock()
+	a.cancelReopenLocked()
+	a.actionMu.Unlock()
 	a.StopLiveSpeech()
 	if a.hotkeyMgr != nil {
 		a.hotkeyMgr.Stop()
@@ -127,7 +131,7 @@ func (a *App) ServiceShutdown() error {
 func (a *App) handleCommand(command string, opts ipc.Options) error {
 	switch command {
 	case "show":
-		a.showPopupWithAppend(opts.Append)
+		a.showPopup(opts)
 	case "hide":
 		a.HidePopup()
 	case "toggle":
@@ -199,16 +203,17 @@ func (a *App) TogglePopup() {
 	a.mu.Lock()
 	if !a.ready {
 		a.pendingShow = !a.pendingShow
+		a.showOptions = ipc.Options{}
 		a.mu.Unlock()
 		return
 	}
 	visible := a.visible
 	a.mu.Unlock()
 
-	if visible {
+	if visible || a.reopenTimer != nil {
 		a.hidePopupLocked()
 	} else {
-		a.showPopupLocked()
+		a.showPopupLocked(ipc.Options{})
 	}
 }
 
@@ -223,9 +228,13 @@ func (a *App) IsVisible() bool {
 // If it is already visible, the window and text area are focused instead.
 // Requests received before NotifyReady are queued.
 func (a *App) ShowPopup() {
+	a.showPopup(ipc.Options{})
+}
+
+func (a *App) showPopup(opts ipc.Options) {
 	a.actionMu.Lock()
 	defer a.actionMu.Unlock()
-	a.showPopupLocked()
+	a.showPopupLocked(opts)
 }
 
 // ShowPopupWithOverlay shows the window and asks the frontend to open one of
@@ -237,22 +246,17 @@ func (a *App) ShowPopupWithOverlay(overlay string) {
 	a.mu.Lock()
 	a.pendingOverlay = overlay
 	a.mu.Unlock()
-	a.showPopupLocked()
+	a.showPopupLocked(a.showOptions)
 }
 
-// showPopupWithAppend shows the popup and records the marker for the copy that
-// closes it. A show without one clears any marker left over, so a popup opened
-// by the hotkey never carries the previous caller's text.
-func (a *App) showPopupWithAppend(append string) {
-	a.actionMu.Lock()
-	defer a.actionMu.Unlock()
-	a.mu.Lock()
-	a.pendingAppend = append
-	a.mu.Unlock()
-	a.showPopupLocked()
-}
-
-func (a *App) showPopupLocked() {
+func (a *App) showPopupLocked(opts ipc.Options) {
+	a.cancelReopenLocked()
+	// A new show can arrive between CopyTranscript and HidePopup. Never
+	// resume an older session over the new caller's popup.
+	if a.pasteAfterHide != nil {
+		a.pasteAfterHide.Continuous = false
+	}
+	a.showOptions = opts
 	a.mu.Lock()
 	if !a.ready {
 		a.pendingShow = true
@@ -284,9 +288,9 @@ func (a *App) showPopupLocked() {
 	}
 	if a.application != nil {
 		if wasVisible {
-			a.application.Event.Emit("popup:focus-input", overlay)
+			a.application.Event.Emit("popup:focus-input", overlay, opts.Continuous)
 		} else {
-			a.application.Event.Emit("popup:shown", overlay)
+			a.application.Event.Emit("popup:shown", overlay, opts.Continuous)
 		}
 	}
 }
@@ -302,15 +306,17 @@ func (a *App) HidePopup() {
 }
 
 func (a *App) hidePopupLocked() {
+	a.cancelReopenLocked()
+	a.showOptions = ipc.Options{}
+	paste := a.pasteAfterHide
+	a.pasteAfterHide = nil
 	a.mu.Lock()
 	wasVisible := a.visible
 	a.visible = false
 	a.pendingShow = false
-	a.pendingAppend = ""
-	doPaste := a.pasteAfterHide
-	a.pasteAfterHide = false
 	a.mu.Unlock()
 
+	doPaste := paste != nil
 	// macOS can bring a native window forward without ShowPopup updating our
 	// cached flag. A plain close must still hide it, even with no copied text.
 	nativeVisible := a.window != nil && a.window.IsVisible()
@@ -350,7 +356,33 @@ func (a *App) hidePopupLocked() {
 		time.Sleep(time.Duration(a.cfg.Clipboard.AutoPasteDelayMs) * time.Millisecond)
 		if err := a.desktop.PasteKeys(a.cfg.Clipboard.PasteKey); err != nil {
 			log.Printf("paste: %v", err)
+		} else if paste.Continuous {
+			a.scheduleReopenLocked(*paste)
 		}
+	}
+}
+
+// PasteKeys dispatches keystrokes. Leave the target focused briefly so it
+// can handle them before the popup takes focus and starts recording again.
+const reopenDelay = 200 * time.Millisecond
+
+func (a *App) scheduleReopenLocked(opts ipc.Options) {
+	var timer *time.Timer
+	timer = time.AfterFunc(reopenDelay, func() {
+		a.actionMu.Lock()
+		defer a.actionMu.Unlock()
+		// Stop cannot recall a callback that is already waiting for actionMu.
+		if a.reopenTimer == timer {
+			a.showPopupLocked(opts)
+		}
+	})
+	a.reopenTimer = timer
+}
+
+func (a *App) cancelReopenLocked() {
+	if a.reopenTimer != nil {
+		a.reopenTimer.Stop()
+		a.reopenTimer = nil
 	}
 }
 
@@ -370,7 +402,7 @@ func (a *App) NotifyReady(capabilities map[string]bool) {
 	a.mu.Unlock()
 
 	if pending {
-		a.showPopupLocked()
+		a.showPopupLocked(a.showOptions)
 	}
 }
 
@@ -411,24 +443,26 @@ func (a *App) ReadClipboard() string {
 func (a *App) CopyTranscript(text string) (bool, error) {
 	a.actionMu.Lock()
 	defer a.actionMu.Unlock()
-	a.mu.Lock()
-	marker := a.pendingAppend
-	a.mu.Unlock()
-	if marker != "" {
+	opts := a.showOptions
+	// An empty turn ends dictation, even if --append sends a marker.
+	if strings.TrimSpace(text) == "" {
+		text = ""
+		opts.Continuous = false
+	}
+	if marker := opts.Append; marker != "" {
 		if text != "" && !strings.HasSuffix(text, " ") {
 			text += " "
 		}
 		text += marker
 	}
 	if text == "" {
+		a.pasteAfterHide = nil
 		return false, nil
 	}
-	if err := a.copyToClipboard(text); err != nil {
+	if err := a.copyToClipboard(text, opts); err != nil {
 		return false, err
 	}
-	a.mu.Lock()
-	a.pendingAppend = ""
-	a.mu.Unlock()
+	a.showOptions.Append = ""
 	return true, nil
 }
 
@@ -437,13 +471,11 @@ func (a *App) CopyTranscript(text string) (bool, error) {
 func (a *App) CopyToClipboard(text string) error {
 	a.actionMu.Lock()
 	defer a.actionMu.Unlock()
-	return a.copyToClipboard(text)
+	return a.copyToClipboard(text, ipc.Options{})
 }
 
-func (a *App) copyToClipboard(text string) error {
-	a.mu.Lock()
-	a.pasteAfterHide = false
-	a.mu.Unlock()
+func (a *App) copyToClipboard(text string, opts ipc.Options) error {
+	a.pasteAfterHide = nil
 	if text == "" {
 		return nil
 	}
@@ -453,9 +485,9 @@ func (a *App) copyToClipboard(text string) error {
 	if err := a.copier.Copy(text); err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.pasteAfterHide = a.cfg.Clipboard.AutoPaste
-	a.mu.Unlock()
+	if a.cfg.Clipboard.AutoPaste {
+		a.pasteAfterHide = &opts
+	}
 	return nil
 }
 

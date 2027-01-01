@@ -170,14 +170,14 @@ func runDaemon() {
 	}
 }
 
-// parseCommandOptions reads the flags that follow a command. Only --append is
-// accepted today; anything else is refused rather than ignored, so a typo does
-// not silently open a popup that behaves differently from what was asked.
+// parseCommandOptions reads the flags that follow a command.
 func parseCommandOptions(args []string) (ipc.Options, error) {
 	var opts ipc.Options
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--continuous":
+			opts.Continuous = true
 		case strings.HasPrefix(arg, "--append="):
 			opts.Append = strings.TrimPrefix(arg, "--append=")
 		case arg == "--append":
@@ -206,6 +206,8 @@ Usage:
   speech-popup version    print the version
 
 Options:
+  --continuous            reopen after each automatic paste (show only)
+                          Esc or the send phrase alone ends the session
   --append <text>         append <text> when this popup copies, even if nothing
                           was dictated, so the caller can recognise its own paste
                           (speech-popup show --append "send it")`)

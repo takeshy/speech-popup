@@ -78,7 +78,8 @@ func TestServerCarriesCommandOptions(t *testing.T) {
 	})
 	go server.Serve()
 
-	line, err := EncodeCommand("show", Options{Append: "送信して"})
+	want := Options{Append: "送信して", Continuous: true}
+	line, err := EncodeCommand("show", want)
 	if err != nil {
 		t.Fatalf("EncodeCommand: %v", err)
 	}
@@ -95,11 +96,27 @@ func TestServerCarriesCommandOptions(t *testing.T) {
 	}
 	select {
 	case opts := <-handled:
-		if opts.Append != "送信して" {
-			t.Fatalf("append = %q", opts.Append)
+		if opts != want {
+			t.Fatalf("options = %+v, want %+v", opts, want)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("handler was not called")
+	}
+}
+
+func TestContinuousOnlyAppliesToShow(t *testing.T) {
+	opts := Options{Continuous: true}
+	line, err := EncodeCommand("show", opts)
+	if err != nil || line != `show {"continuous":true}` {
+		t.Fatalf("line = %q, err = %v", line, err)
+	}
+	for _, command := range []string{"hide", "toggle", "quit"} {
+		if _, err := EncodeCommand(command, opts); err == nil {
+			t.Errorf("encoded --continuous with %s", command)
+		}
+		if _, _, err := DecodeCommand(command + ` {"continuous":true}`); err == nil {
+			t.Errorf("accepted --continuous with %s", command)
+		}
 	}
 }
 

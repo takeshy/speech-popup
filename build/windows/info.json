@@ -1,10 +1,10 @@
 {
   "fixed": {
-    "file_version": "0.8.2"
+    "file_version": "0.9.0"
   },
   "info": {
     "0000": {
-      "ProductVersion": "0.8.2",
+      "ProductVersion": "0.9.0",
       "CompanyName": "takeshy",
       "FileDescription": "speech-popup",
       "LegalCopyright": "Copyright takeshy",

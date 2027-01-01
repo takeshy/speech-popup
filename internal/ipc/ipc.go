@@ -27,6 +27,8 @@ type Options struct {
 	// appends it even to an empty transcript, so "nothing was dictated" is
 	// still something the caller can recognise.
 	Append string `json:"append,omitempty"`
+	// Continuous reopens the popup after each successful transcript paste.
+	Continuous bool `json:"continuous,omitempty"`
 }
 
 // IsValidCommand reports whether command is one accepted by the daemon.
@@ -50,17 +52,26 @@ func (o Options) Validate() error {
 	return nil
 }
 
+func (o Options) validateFor(command string) error {
+	if command != "show" {
+		if o.Append != "" {
+			return fmt.Errorf("--append is only valid with show")
+		}
+		if o.Continuous {
+			return fmt.Errorf("--continuous is only valid with show")
+		}
+	}
+	return o.Validate()
+}
+
 // EncodeCommand renders one protocol line. Options are omitted when empty, so
 // a plain command stays byte-identical to what older daemons expect.
 func EncodeCommand(command string, opts Options) (string, error) {
 	if !IsValidCommand(command) {
 		return "", fmt.Errorf("invalid command %q", command)
 	}
-	if err := opts.Validate(); err != nil {
+	if err := opts.validateFor(command); err != nil {
 		return "", err
-	}
-	if opts.Append != "" && command != "show" {
-		return "", fmt.Errorf("--append is only valid with show")
 	}
 	if opts == (Options{}) {
 		return command, nil
@@ -85,11 +96,8 @@ func DecodeCommand(line string) (string, Options, error) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(rest)), &opts); err != nil {
 		return "", Options{}, fmt.Errorf("invalid options for %q", command)
 	}
-	if err := opts.Validate(); err != nil {
+	if err := opts.validateFor(command); err != nil {
 		return "", Options{}, err
-	}
-	if opts.Append != "" && command != "show" {
-		return "", Options{}, fmt.Errorf("--append is only valid with show")
 	}
 	return command, opts, nil
 }

@@ -63,9 +63,17 @@ The Windows version is available from the [Microsoft Store](https://apps.microso
 3. Speak. Recording starts on opening by default. Pauses segment speech for transcription while recording continues. Ctrl+Space stops recording.
 4. The final transcript applies configured **replacement rules** before it appears (for example, `daily note` → `/daily`), and remains editable.
 5. Press **Enter** to copy, close and paste into the previous window.
-6. Alternatively, end with a configured send phrase (defaults follow the speech language, such as `I'm done speaking` for English) to remove that phrase and copy/close automatically.
+6. Alternatively, end with the send phrase (`over` by default for English). Once the transcript is final, the app removes the phrase, copies the text and closes the popup. Auto-paste is on by default.
 
 The header displays the current transcription service. The tray menu provides Settings, Help and Quit even if the hotkey fails.
+
+### Continuous dictation
+
+With the app running, use `speech-popup show --continuous`. Say “Hello over” to paste “Hello”. The popup reopens with an empty editor about 200 ms after sending the paste shortcut. With `auto_start = true` (the default), recording starts again. **Enter** and **Copy** also continue the session.
+
+Press **Esc** or say just “over” with the editor empty to finish. An empty **Enter** also ends the session. Use your configured send phrase if you changed it. A pause alone only separates utterances.
+
+Continuous dictation requires `auto_paste = true` and a working paste shortcut (`wtype` on Linux). If sending the shortcut fails, the popup stays closed. A plain `speech-popup show` returns to single-use mode.
 
 ### Keyboard shortcuts
 
@@ -109,6 +117,8 @@ windowrulev2 = stayfocused, class:^(speech-popup)$
 windowrulev2 = noborder, class:^(speech-popup)$
 windowrulev2 = noanim, class:^(speech-popup)$
 bind = CTRL, 8, exec, speech-popup show
+# Optional shortcut for continuous dictation
+bind = CTRL SHIFT, 8, exec, speech-popup show --continuous
 exec-once = uwsm app -- speech-popup
 ```
 
@@ -168,7 +178,7 @@ api_key = "" # stored in plain text
 model = "whisper-1"
 language = "auto" # speech language, not the UI language
 silence_seconds = 3 # 0 disables silence detection
-send_phrase = "以上"
+send_phrase = "over"
 replacements = "日記書いて => /daily" # one rule per line, for text you cannot dictate
 vertex_project_id = ""
 vertex_location = "global" # global, us, eu
@@ -276,6 +286,7 @@ speech-popup status     show daemon state and config/log paths
 speech-popup version    print version
 
 speech-popup show --append "send it"
+speech-popup show --continuous
 ```
 
 `--append` gives the popup a marker to add when it copies. The marker is
@@ -287,6 +298,8 @@ one without the option, forgets it. Obsidian's LLM Hub chat passes a token of it
 opened: with words before the token it is submitted as the answer, with nothing
 before it the conversation ends, and once that conversation is over the token is
 dropped and the words are kept in the composer.
+
+When you combine `--continuous` and `--append`, each automatic reopening keeps the marker. An empty turn sends the marker once and ends the session. LLM Hub uses `--append` alone so it can wait for the reply before reopening.
 
 If Ctrl+8 does not work, try `speech-popup show` and inspect `speech-popup.log`. Another app may own the hotkey (Windows error 1409); choose a different key in Settings. Ctrl+8 is intercepted globally while registered, including in browsers.
 

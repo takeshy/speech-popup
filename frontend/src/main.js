@@ -127,6 +127,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
   const idleStatus = () => t("Ctrl+Space: 録音 / Enter: コピーして閉じる");
 
   let config = null;
+  let continuous = false;
   let history = [];
   let historyIndex = -1;
   let historyDraft = "";
@@ -298,8 +299,16 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
 
   function renderSendPhraseHint() {
     const phrase = speechSettings().sendPhrase.trim();
-    sendPhraseHintEl.hidden = !phrase;
-    sendPhraseHintEl.textContent = phrase ? t("終了するには「{0}」と話してください", phrase) : "";
+    sendPhraseHintEl.hidden = !continuous && !phrase;
+    if (continuous && !config?.clipboard?.autoPaste) {
+      sendPhraseHintEl.textContent = t("連続入力には自動貼り付けを有効にしてください");
+    } else if (continuous) {
+      sendPhraseHintEl.textContent = phrase
+        ? t("連続入力 · 「{0}」で貼り付け · Esc で終了", phrase)
+        : t("連続入力 · Enter で貼り付け · Esc で終了");
+    } else {
+      sendPhraseHintEl.textContent = phrase ? t("終了するには「{0}」と話してください", phrase) : "";
+    }
   }
 
   function speechSettings() {
@@ -483,7 +492,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
       return;
     }
     if (!copied) {
-      if (closeWhenEmpty) {
+      if (closeWhenEmpty || continuous) {
         closeWithoutCopy();
         return;
       }
@@ -511,9 +520,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
 
   // ---- session ------------------------------------------------------------
 
-  // overlay is "settings" / "help" when the tray menu asked for one; opening a
-  // dialog must not also start a recording behind it.
-  function onPopupShown(overlay) {
+  function onPopupShown(options) {
     closeMenuAndOverlays();
     stickyStatus = "";
     setError("");
@@ -523,18 +530,22 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     historyIndex = -1;
     historyDraft = "";
     void captureExternalClipboard();
-    if (openRequestedOverlay(overlay)) return;
+    if (applyPopupOptions(options)) return;
     focusInput();
     if (config?.speech?.autoStart && !engine?.busy()) toggleRecording();
   }
 
-  function openRequestedOverlay(overlay) {
-    const mode = Array.isArray(overlay) ? overlay[0] : overlay;
-    if (mode === "settings") {
+  // Both show and focus carry [overlay, continuous]. A tray dialog must
+  // never start a recording behind it.
+  function applyPopupOptions(options) {
+    const [overlay, repeat = false] = Array.isArray(options) ? options : [options];
+    continuous = repeat;
+    renderSendPhraseHint();
+    if (overlay === "settings") {
       void openSettings();
       return true;
     }
-    if (mode === "help") {
+    if (overlay === "help") {
       openHelp();
       return true;
     }
@@ -1307,8 +1318,8 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
   }
 
   globalThis.window?.runtime?.EventsOn?.("popup:shown", onPopupShown);
-  globalThis.window?.runtime?.EventsOn?.("popup:focus-input", (overlay) => {
-    if (openRequestedOverlay(overlay)) return;
+  globalThis.window?.runtime?.EventsOn?.("popup:focus-input", (options) => {
+    if (applyPopupOptions(options)) return;
     if (overlayOpen()) return;
     focusInput();
     if (config?.speech?.autoStart && !engine?.busy()) toggleRecording();
