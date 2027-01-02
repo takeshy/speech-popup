@@ -82,6 +82,8 @@ speech-popup version    バージョン表示
 
 ### 連続入力
 
+Windows では **Ctrl+Shift+8** で連続入力を開始できます。**Ctrl+8** は従来どおり単発入力です。入力中でも、どちらかのキーを押すと文章を保ったまま切り替わります。**設定 → ショートカット** でそれぞれのキーを変更できます。連続入力の欄を空にすると、そのキーだけを無効にできます。
+
 常駐中に `speech-popup show --continuous` を実行します。「確認しました以上」と話すと「確認しました」が貼り付けられ、貼り付けキーの送出から約200ミリ秒後に空の入力欄が再表示されます。`auto_start = true`（既定）なら録音も再開します。**Enter** や **Copy** で貼り付けたときも同じです。
 
 **Esc** を押すか、入力欄が空のときに送信フレーズだけを話すと終了します。空のまま **Enter** を押しても終了します。送信フレーズの既定は日本語が「以上」、英語が「over」です。無音で発話が区切られても、それだけでは貼り付けません。
@@ -250,6 +252,8 @@ enabled = true
 # macOS: Ctrl/Shift/Option/Cmd + A-Z, 0-9, Space, F1-F20
 # Windows: Ctrl/Shift/Alt/Win + A-Z, 0-9, F1-F24
 accelerator = "Ctrl+8"
+# Windows の連続入力用。以前から単発入力のキーを変更している場合は設定で指定する。
+continuous_accelerator = "Ctrl+Shift+8"
 ```
 
 ### マイク

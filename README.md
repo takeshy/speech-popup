@@ -69,6 +69,8 @@ The header displays the current transcription service. The tray menu provides Se
 
 ### Continuous dictation
 
+On Windows, press **Ctrl+Shift+8** for continuous dictation or **Ctrl+8** for a single entry. You can switch modes while the popup is open without losing your draft. Change either shortcut in **Settings → Hotkey**. Leave the continuous key blank to disable that shortcut. If you previously customized the single-entry shortcut, set the continuous key in Settings to opt in.
+
 With the app running, use `speech-popup show --continuous`. Say “Hello over” to paste “Hello”. The popup reopens with an empty editor about 200 ms after sending the paste shortcut. With `auto_start = true` (the default), recording starts again. **Enter** and **Copy** also continue the session.
 
 Press **Esc** or say just “over” with the editor empty to finish. An empty **Enter** also ends the session. Use your configured send phrase if you changed it. A pause alone only separates utterances.
@@ -193,6 +195,7 @@ paste_key = "ctrl+v" # use ctrl+shift+v for terminals
 [hotkey]
 enabled = true # Windows default. Set to true on macOS to opt in.
 accelerator = "Ctrl+8"
+continuous_accelerator = "Ctrl+Shift+8" # Windows only
 ```
 
 ### Microphone

@@ -86,7 +86,8 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     autoPasteDelay: document.getElementById("cfg-auto-paste-delay"),
     pasteKey: document.getElementById("cfg-paste-key"),
     hotkeyEnabled: document.getElementById("cfg-hotkey-enabled"),
-    hotkeyAccelerator: document.getElementById("cfg-hotkey-accelerator")
+    hotkeyAccelerator: document.getElementById("cfg-hotkey-accelerator"),
+    hotkeyContinuous: document.getElementById("cfg-hotkey-continuous")
   };
 
   const helpText = () => [
@@ -729,6 +730,7 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
     renderPasteKeys(view.clipboard.pasteKey);
     cfgFields.hotkeyEnabled.checked = view.hotkey.enabled;
     cfgFields.hotkeyAccelerator.value = view.hotkey.accelerator;
+    cfgFields.hotkeyContinuous.value = view.hotkey.continuousAccelerator ?? "";
     updateSpeechFieldVisibility();
     updateHotkeyGuidance();
   }
@@ -903,7 +905,8 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
       },
       hotkey: {
         enabled: cfgFields.hotkeyEnabled.checked,
-        accelerator: cfgFields.hotkeyAccelerator.value.trim()
+        accelerator: cfgFields.hotkeyAccelerator.value.trim(),
+        continuousAccelerator: cfgFields.hotkeyContinuous.value.trim()
       }
     };
   }
@@ -1015,8 +1018,9 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
   function updateHotkeyGuidance() {
     const os = appInfo?.os ?? "";
     const accelerator = cfgFields.hotkeyAccelerator.value.trim();
+    document.getElementById("row-continuous-hotkey").hidden = os !== "windows";
     if (os === "windows") {
-      hotkeyNoteEl.textContent = t("Windows ではアプリがホットキーを登録します。");
+      hotkeyNoteEl.textContent = t("連続入力では貼り付け後に入力欄が再び開きます。連続入力のキーを空欄にすると、単発入力のキーだけを登録します。");
       hotkeyBindRow.hidden = true;
       return;
     }
@@ -1055,6 +1059,13 @@ import { endpointPreset, isGoogleEndpoint, validateSpeechSettings } from "./spee
 
   function hotkeyStateLabel() {
     if (!appInfo?.hotkeyEnabled) return t("アプリ内登録は無効 (OS 側で `speech-popup show` に割り当ててください)");
+    if (appInfo.os === "windows" && appInfo.continuousHotkeyKey) {
+      const status = (key, active) => active ? t("{0} を登録済み", key) : t("{0} は未登録", key);
+      return [
+        status(appInfo.hotkeyKey, appInfo.hotkeyActive),
+        status(appInfo.continuousHotkeyKey, appInfo.continuousHotkeyActive)
+      ].join(" / ") + (appInfo.hotkeyError ? `\n${appInfo.hotkeyError}` : "");
+    }
     if (appInfo.hotkeyActive) return t("{0} を登録済み", appInfo.hotkeyKey);
     return t("{0} の登録に失敗 — {1}", appInfo.hotkeyKey, appInfo.hotkeyError);
   }

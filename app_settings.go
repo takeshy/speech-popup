@@ -19,13 +19,13 @@ type AppInfo struct {
 	ConfigPath string `json:"configPath"`
 	DataDir    string `json:"dataDir"`
 	LogPath    string `json:"logPath"`
-	// Hotkey* report whether the in-app global hotkey is actually live. The
-	// daemon has no console, so this is the only place a registration failure
-	// can surface.
-	HotkeyEnabled bool   `json:"hotkeyEnabled"`
-	HotkeyKey     string `json:"hotkeyKey"`
-	HotkeyActive  bool   `json:"hotkeyActive"`
-	HotkeyError   string `json:"hotkeyError"`
+	// Report each registration independently so a conflict is visible in Settings.
+	HotkeyEnabled          bool   `json:"hotkeyEnabled"`
+	HotkeyKey              string `json:"hotkeyKey"`
+	HotkeyActive           bool   `json:"hotkeyActive"`
+	ContinuousHotkeyKey    string `json:"continuousHotkeyKey,omitempty"`
+	ContinuousHotkeyActive bool   `json:"continuousHotkeyActive"`
+	HotkeyError            string `json:"hotkeyError"`
 }
 
 // SaveConfigResult reports what SaveConfig applied immediately.
@@ -46,25 +46,27 @@ func (a *App) GetAppInfo() AppInfo {
 	a.actionMu.Lock()
 	defer a.actionMu.Unlock()
 	a.mu.Lock()
-	hotkeyErr := a.hotkeyErr
-	enabled := a.cfg.Hotkey.Enabled
-	key := a.cfg.Hotkey.Accelerator
+	cfg := a.cfg.Hotkey
 	a.mu.Unlock()
-	active := enabled && a.hotkeyMgr != nil && a.hotkeyMgr.Active()
-	if enabled && !active && hotkeyErr == "" {
+	hotkeyErr := a.hotkeyErr
+	active := cfg.Enabled && a.hotkeyMgr != nil && a.hotkeyMgr.Active()
+	continuousActive := cfg.Enabled && a.continuousHotkeyMgr != nil && a.continuousHotkeyMgr.Active()
+	if cfg.Enabled && (!active || (cfg.HasContinuousHotkey() && !continuousActive)) && hotkeyErr == "" {
 		// Wails may reject a shortcut after ServiceStartup, when it binds pending keys.
 		hotkeyErr = i18n.T("ホットキーが登録されていません。他の割り当てを確認して設定を保存してください。")
 	}
 	return AppInfo{
-		Version:       appVersion(),
-		OS:            runtime.GOOS,
-		ConfigPath:    config.Path(),
-		DataDir:       store.DataDir(),
-		LogPath:       logPath(),
-		HotkeyEnabled: enabled,
-		HotkeyKey:     key,
-		HotkeyActive:  active,
-		HotkeyError:   hotkeyErr,
+		Version:                appVersion(),
+		OS:                     runtime.GOOS,
+		ConfigPath:             config.Path(),
+		DataDir:                store.DataDir(),
+		LogPath:                logPath(),
+		HotkeyEnabled:          cfg.Enabled,
+		HotkeyKey:              cfg.Accelerator,
+		HotkeyActive:           active,
+		ContinuousHotkeyKey:    cfg.ContinuousAccelerator,
+		ContinuousHotkeyActive: continuousActive,
+		HotkeyError:            hotkeyErr,
 	}
 }
 
@@ -107,11 +109,12 @@ func (a *App) SaveConfig(view config.View) (SaveConfigResult, error) {
 	if prev.Clipboard.Backend != next.Clipboard.Backend && a.application != nil {
 		a.copier = clipboard.New(next.Clipboard.Backend, a.application.Clipboard.SetText)
 	}
-	if prev.Hotkey != next.Hotkey || next.Hotkey.Enabled && (a.hotkeyMgr == nil || !a.hotkeyMgr.Active()) {
-		a.startHotkey(next.Hotkey)
-		a.mu.Lock()
+	// Saving retries failed registrations even if the keys did not change.
+	needsRetry := next.Hotkey.Enabled && (a.hotkeyMgr == nil || !a.hotkeyMgr.Active() ||
+		next.Hotkey.HasContinuousHotkey() && (a.continuousHotkeyMgr == nil || !a.continuousHotkeyMgr.Active()))
+	if prev.Hotkey != next.Hotkey || needsRetry {
+		a.startHotkeys(next.Hotkey)
 		result.Warning = a.hotkeyErr
-		a.mu.Unlock()
 	}
 	if a.window != nil && !overlay && (prev.Window.Width != next.Window.Width || prev.Window.Height != next.Window.Height) {
 		a.window.SetSize(next.Window.Width, next.Window.Height)

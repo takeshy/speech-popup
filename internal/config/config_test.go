@@ -131,6 +131,47 @@ func TestNormalizeAccelerator(t *testing.T) {
 	}
 }
 
+func TestWindowsContinuousHotkey(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows global shortcuts")
+	}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, tc := range []struct{ name, settings, want string }{
+		{"existing default", "accelerator = \"Ctrl+8\"", "Ctrl+Shift+8"},
+		{"existing custom", "accelerator = \"Ctrl+Shift+8\"", ""},
+		{"explicit disable", "continuous_accelerator = \"\"", ""},
+		{"custom pair", "continuous_accelerator = \"Ctrl Alt K\"\naccelerator = \"Ctrl+K\"", "Ctrl+Alt+K"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte("[hotkey]\n"+tc.settings+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg := LoadFrom(path)
+			if got := cfg.Hotkey.ContinuousAccelerator; got != tc.want {
+				t.Fatalf("continuous key = %q, want %q", got, tc.want)
+			}
+			next, err := FromView(ToView(cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Save(path, next); err != nil {
+				t.Fatal(err)
+			}
+			if got := LoadFrom(path).Hotkey; got != cfg.Hotkey {
+				t.Fatalf("shortcuts changed on save: got %+v, want %+v", got, cfg.Hotkey)
+			}
+		})
+	}
+	view := ToView(Default())
+	view.Hotkey.Accelerator = "Ctrl+Shift+8"
+	for _, key := range []string{"Shift+Control+8", "ctrl+shift+8", "Alt+Invalid"} {
+		view.Hotkey.ContinuousAccelerator = key
+		if _, err := FromView(view); err == nil {
+			t.Errorf("accepted duplicate or invalid key %q", key)
+		}
+	}
+}
+
 func TestUILanguageView(t *testing.T) {
 	for _, language := range []string{"", "ja", "en"} {
 		view := ToView(Default())

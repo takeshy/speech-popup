@@ -251,6 +251,7 @@ test("paste settings and clipboard help show the platform modifier", async (t) =
   for (const os of ["darwin", "linux", "windows"]) {
     await t.test(os, async (t) => {
       const ui = await setup(t, { os });
+      assert.equal(ui.element("row-continuous-hotkey").hidden, os !== "windows");
       const pasteKey = ui.element("cfg-paste-key");
       const labels = Array.from(pasteKey.options, option => option.textContent);
       assert.deepEqual(labels, os === "darwin"
@@ -265,6 +266,21 @@ test("paste settings and clipboard help show the platform modifier", async (t) =
       ui.element("settings-form").fire("submit");
       await until(() => ui.config().clipboard.pasteKey === "ctrl+shift+v");
     });
+  }
+});
+
+test("Windows saves and clears the continuous shortcut without changing the normal one", async (t) => {
+  const ui = await setup(t, { os: "windows" });
+  for (const key of ["Ctrl+Shift+8", ""]) {
+    ui.element("menu-settings").fire("click");
+    await until(() => ui.element("settings-overlay").dataset.open === "true");
+    await until(() => ui.element("cfg-hotkey-continuous").value === (ui.config().hotkey.continuousAccelerator ?? ""));
+    ui.element("cfg-hotkey-enabled").checked = true;
+    ui.element("cfg-hotkey-continuous").value = key;
+    ui.element("settings-form").fire("submit");
+    await until(() => ui.element("settings-overlay").dataset.open === "false");
+    assert.equal(ui.config().hotkey.accelerator, "Ctrl+8");
+    assert.equal(ui.config().hotkey.continuousAccelerator, key);
   }
 });
 

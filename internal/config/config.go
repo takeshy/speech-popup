@@ -29,10 +29,15 @@ type ClipboardConfig struct {
 	PasteKey         string // "ctrl+v" | "ctrl+shift+v"
 }
 
-// HotkeyConfig registers a native shortcut on Windows and optionally on macOS.
+// HotkeyConfig registers native shortcuts on Windows and optionally on macOS.
 type HotkeyConfig struct {
-	Enabled     bool
-	Accelerator string // "Ctrl+Shift+K" style
+	Enabled               bool
+	Accelerator           string // "Ctrl+Shift+K" style
+	ContinuousAccelerator string // Windows only, empty disables this shortcut
+}
+
+func (h HotkeyConfig) HasContinuousHotkey() bool {
+	return runtime.GOOS == "windows" && h.Enabled && h.ContinuousAccelerator != ""
 }
 
 // SpeechConfig selects the speech-to-text backend and how a recording is
@@ -116,7 +121,7 @@ func VertexHost(location string) string {
 }
 
 func Default() *Config {
-	return &Config{
+	cfg := &Config{
 		Window: WindowConfig{
 			Width: 600,
 			// Room for the text area, the recording meter, and a wrapped error
@@ -153,6 +158,10 @@ func Default() *Config {
 			AutoStart:      true,
 		},
 	}
+	if runtime.GOOS == "windows" {
+		cfg.Hotkey.ContinuousAccelerator = "Ctrl+Shift+8"
+	}
+	return cfg
 }
 
 func defaultPasteKey() string {
@@ -214,6 +223,8 @@ func LoadFrom(path string) *Config {
 	defer file.Close()
 
 	section := ""
+	defaultKey := cfg.Hotkey.Accelerator
+	hasContinuousKey := false
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -233,7 +244,14 @@ func LoadFrom(path string) *Config {
 		if len(value) >= 2 && strings.HasPrefix(value, "\"") && strings.HasSuffix(value, "\"") {
 			value = unquote(value[1 : len(value)-1])
 		}
+		if section == "hotkey" && key == "continuous_accelerator" {
+			hasContinuousKey = true
+		}
 		cfg.apply(section, key, value)
+	}
+	// Don't claim a new system-wide key for existing custom bindings.
+	if !hasContinuousKey && !strings.EqualFold(cfg.Hotkey.Accelerator, defaultKey) {
+		cfg.Hotkey.ContinuousAccelerator = ""
 	}
 	return cfg
 }
@@ -363,6 +381,8 @@ func (c *Config) apply(section, key, value string) {
 			if value != "" {
 				c.Hotkey.Accelerator = normalizeAccelerator(value)
 			}
+		case "continuous_accelerator":
+			c.Hotkey.ContinuousAccelerator = normalizeAccelerator(value)
 		}
 	case "speech":
 		switch key {
@@ -482,6 +502,10 @@ func Marshal(c *Config) string {
 	b.WriteString("# Windows / macOS でアプリ内のグローバルホットキーを登録する\n")
 	fmt.Fprintf(&b, "enabled = %t\n", c.Hotkey.Enabled)
 	fmt.Fprintf(&b, "accelerator = %s\n", quote(c.Hotkey.Accelerator))
+	if runtime.GOOS == "windows" || c.Hotkey.ContinuousAccelerator != "" {
+		b.WriteString("# Windows の連続入力用ホットキー。空文字列で無効化\n")
+		fmt.Fprintf(&b, "continuous_accelerator = %s\n", quote(c.Hotkey.ContinuousAccelerator))
+	}
 	return b.String()
 }
 

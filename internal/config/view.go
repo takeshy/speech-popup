@@ -6,6 +6,7 @@ import (
 	"github.com/takeshy/speech-popup/internal/i18n"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/takeshy/speech-popup/internal/hotkey"
@@ -36,8 +37,9 @@ type ClipboardView struct {
 }
 
 type HotkeyView struct {
-	Enabled     bool   `json:"enabled"`
-	Accelerator string `json:"accelerator"`
+	Enabled               bool   `json:"enabled"`
+	Accelerator           string `json:"accelerator"`
+	ContinuousAccelerator string `json:"continuousAccelerator"`
 }
 
 type SpeechView struct {
@@ -92,6 +94,7 @@ func ToView(c *Config) View {
 	v.Clipboard.PasteKey = c.Clipboard.PasteKey
 	v.Hotkey.Enabled = c.Hotkey.Enabled
 	v.Hotkey.Accelerator = c.Hotkey.Accelerator
+	v.Hotkey.ContinuousAccelerator = c.Hotkey.ContinuousAccelerator
 	return v
 }
 
@@ -155,6 +158,18 @@ func FromView(v View) (*Config, error) {
 		return nil, fmt.Errorf(i18n.T(hotkey.InvalidAcceleratorMessage), v.Hotkey.Accelerator)
 	}
 	c.Hotkey.Accelerator = accelerator
+	continuous := normalizeAccelerator(v.Hotkey.ContinuousAccelerator)
+	if runtime.GOOS == "windows" && continuous != "" {
+		mods, key, err := hotkey.ParseAccelerator(continuous)
+		if err != nil {
+			return nil, fmt.Errorf(i18n.T(hotkey.InvalidAcceleratorMessage), v.Hotkey.ContinuousAccelerator)
+		}
+		primaryMods, primaryKey, _ := hotkey.ParseAccelerator(accelerator)
+		if mods == primaryMods && key == primaryKey {
+			return nil, errors.New(i18n.T("単発入力と連続入力には別のホットキーを指定してください。"))
+		}
+	}
+	c.Hotkey.ContinuousAccelerator = continuous
 	return c, nil
 }
 

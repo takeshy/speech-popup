@@ -33,19 +33,18 @@ type App struct {
 	store       *store.Store
 	copier      *clipboard.Copier
 	desktop     desktop.Platform
-	hotkeyMgr   *hotkey.Manager
 	ctx         context.Context
-	// hotkeyErr explains why the in-app hotkey is not active. Another
-	// application already owning the combination is the common case, and it is
-	// otherwise invisible: the daemon has no console.
-	hotkeyErr string
-	tray      *application.SystemTray
-	trayOnce  sync.Once
+	tray        *application.SystemTray
+	trayOnce    sync.Once
 	// pendingOverlay asks the frontend to open Settings or Help as soon as the
 	// window is shown (used by the tray menu).
 	pendingOverlay string
-	// actionMu serializes popup commands, copies and automatic reopens.
-	actionMu    sync.Mutex
+	// actionMu serializes popup actions and hotkey registration changes.
+	actionMu            sync.Mutex
+	hotkeyMgr           *hotkey.Manager
+	continuousHotkeyMgr *hotkey.Manager
+	hotkeyErr           string
+
 	showOptions ipc.Options
 	// A nil pasteAfterHide means there is no paste to send. Otherwise it
 	// holds the options to resume after a successful paste.
@@ -75,7 +74,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.copier = clipboard.New(a.cfg.Clipboard.Backend, a.application.Clipboard.SetText)
 	a.desktop = desktop.New()
 
-	a.startHotkey(a.cfg.Hotkey)
+	a.actionMu.Lock()
+	a.startHotkeys(a.cfg.Hotkey)
+	a.actionMu.Unlock()
 
 	historyStore, err := store.New()
 	if err != nil {
@@ -107,11 +108,9 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 func (a *App) ServiceShutdown() error {
 	a.actionMu.Lock()
 	a.cancelReopenLocked()
+	a.stopHotkeys()
 	a.actionMu.Unlock()
 	a.StopLiveSpeech()
-	if a.hotkeyMgr != nil {
-		a.hotkeyMgr.Stop()
-	}
 	a.mu.Lock()
 	tray := a.tray
 	a.tray = nil
@@ -140,31 +139,44 @@ func (a *App) handleCommand(command string, opts ipc.Options) error {
 	return nil
 }
 
-// startHotkey (re)registers the in-app global hotkey and records any failure
-// so the UI can report it. It is not fatal: the popup stays reachable through
-// `speech-popup show` and the platform's own shortcut facilities.
-func (a *App) startHotkey(cfg config.HotkeyConfig) {
+func (a *App) stopHotkeys() {
 	if a.hotkeyMgr != nil {
 		a.hotkeyMgr.Stop()
 		a.hotkeyMgr = nil
 	}
-	a.mu.Lock()
+	if a.continuousHotkeyMgr != nil {
+		a.continuousHotkeyMgr.Stop()
+		a.continuousHotkeyMgr = nil
+	}
+}
+
+// Release both keys before registering so they can be swapped in Settings.
+// A conflict with one shortcut must not prevent the other from working.
+func (a *App) startHotkeys(cfg config.HotkeyConfig) {
+	a.stopHotkeys()
 	a.hotkeyErr = ""
-	a.mu.Unlock()
 	if !cfg.Enabled {
 		return
 	}
-	mgr, err := hotkey.Start(a.application.GlobalShortcut, cfg.Accelerator, a.ShowPopup)
-	if err != nil {
-		message := describeHotkeyError(cfg.Accelerator, err)
-		a.mu.Lock()
-		a.hotkeyErr = message
-		a.mu.Unlock()
-		log.Printf("hotkey: %s (%v)", message, err)
-		return
+	var warnings []string
+	register := func(key string, show func()) *hotkey.Manager {
+		mgr, err := hotkey.Start(a.application.GlobalShortcut, key, show)
+		if err != nil {
+			message := describeHotkeyError(key, err)
+			warnings = append(warnings, message)
+			log.Printf("hotkey: %s (%v)", message, err)
+			return nil
+		}
+		log.Printf("hotkey: registered %s", key)
+		return mgr
 	}
-	a.hotkeyMgr = mgr
-	log.Printf("hotkey: registered %s", cfg.Accelerator)
+	a.hotkeyMgr = register(cfg.Accelerator, a.ShowPopup)
+	if cfg.HasContinuousHotkey() {
+		a.continuousHotkeyMgr = register(cfg.ContinuousAccelerator, func() {
+			a.showPopup(ipc.Options{Continuous: true})
+		})
+	}
+	a.hotkeyErr = strings.Join(warnings, "\n")
 }
 
 // describeHotkeyError turns the Win32 failure into something actionable. The
@@ -268,6 +280,7 @@ func (a *App) showPopupLocked(opts ipc.Options) {
 	wasVisible := a.visible
 	a.visible = true
 	a.mu.Unlock()
+	log.Printf("popup show: continuous=%t", opts.Continuous)
 
 	activate := func() {
 		if !wasVisible && a.desktop != nil {
